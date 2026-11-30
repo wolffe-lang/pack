@@ -43,8 +43,11 @@ returns (session, problems), as the engine's rows do.
               tick and acknowledged on the step that applied it, the Hold
               and aim checked against the documented rule on those applied
               ticks (the block above `row_aim_window` has the protocol).
+  version     `--version` prints one line naming the version src/wolf.pkg
+              names, the same line src/pack.lu's one `--version` print
+              writes, exits 0 and leaves the terminal as it found it.
 """
-import os, subprocess, time
+import os, re, subprocess, time
 
 
 # The held-run row's bars, in ticks after the last byte's tick: the heading
@@ -752,7 +755,32 @@ def row_aim_window(bin, ctx):
     return s, problems
 
 
-ROWS = {"held-run": row_held_run, "card": row_card, "title": row_title, "directional-chords": row_directional_chords, "aim-window": row_aim_window}
+def row_version(bin, ctx):
+    """--version: the manifest's version, the source's one line, exit 0."""
+    problems = []
+    manifest = os.path.join(ctx.ROOT, "src", "wolf.pkg")
+    named = re.findall(r"^version:\s*(\S+)\s*$", open(manifest).read(), re.M) if os.path.exists(manifest) else []
+    if len(named) != 1:
+        problems.append("src/wolf.pkg names %d versions, not one" % len(named))
+    written = re.findall(r'^\s*print\("(pack ([0-9]+\.[0-9]+\.[0-9]+) [^"\\]*)"\)$',
+                         open(os.path.join(ctx.ROOT, "src", "pack.lu")).read(), re.M)
+    if len(written) != 1:
+        problems.append("src/pack.lu writes %d version lines, not one" % len(written))
+    s = ctx.Session([bin, "--version"], 24, 80, ctx.env_for())
+    s.finish(10)
+    if s.status != 0:
+        problems.append("exit status %d, wanted 0" % s.status)
+    if ctx.stty_words(s.stty_before) != ctx.stty_words(s.stty_after):
+        problems.append("stty -a differs after --version")
+    printed = s.out.replace(b"\r\n", b"\n").decode(errors="replace")
+    if len(written) == 1 and printed != written[0][0] + "\n":
+        problems.append("printed %r, src/pack.lu writes %r" % (printed, written[0][0]))
+    if len(named) == 1 and len(written) == 1 and named[0] != written[0][1]:
+        problems.append("src/wolf.pkg names %s, src/pack.lu prints %s" % (named[0], written[0][1]))
+    return s, problems
+
+
+ROWS = {"version": row_version, "held-run": row_held_run, "card": row_card, "title": row_title, "directional-chords": row_directional_chords, "aim-window": row_aim_window}
 
 
 if __name__ == "__main__":
