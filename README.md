@@ -67,7 +67,7 @@ and it tires and slows, then a sprint runs it down and the pack eats.
 pack runs on the lair engine (`wolffe-lang/lair`: the cell grid, the two glyph tiers, the terminal, the
 decoder, the clock, replays, the tools), pinned by commit in `lair.pin` and staged into `.lair/` by
 `tools/fetch-lair`, which refuses any other commit. The toolchain is the engine's pin (`.lair/wolf-toolchain.toml`:
-wolf 0.2.36, lupin 0.1.58, the std tree the compiler bundles), fetched by digest. Nothing is built from
+wolf 0.2.42, lupin 0.1.63, the std tree the compiler bundles), fetched by digest. Nothing is built from
 source but pack and the engine's modules it links; the only dependency under them is wolf-std.
 
 ```
