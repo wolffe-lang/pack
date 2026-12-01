@@ -1,4 +1,4 @@
-df11d213785f7694bdf3f3572299abc550d8b903
+80b1565e59f7841d47457a92b9a637f0644a0b92
 # lair.pin — the engine's commit (wolffe-lang/lair), the first line, forty
 # hex digits. tools/fetch-lair stages that tree into .lair/ and the engine's
 # tools (.lair/tools/*) refuse any other; src/<module> symlinks point into
@@ -9,3 +9,7 @@ df11d213785f7694bdf3f3572299abc550d8b903
 # r41q (2026-11-01): lair trunk df11d213, read twice; lr01's mixer, lr03's
 # held keys, lr04's control grammar and the engine's wolf 0.2.36 / lupin
 # 0.1.58 pin; the goldens re-run on Linux here and on macOS in tier full.
+# 2026-12-01: lair 80b1565e, read twice; the engine's wolf 0.2.42 /
+# lupin 0.1.63 / std d58f9e1c pin, its per-slot sound gain and tier
+# override (no drawing, input or replay change); the goldens re-run on both
+# hosts.
