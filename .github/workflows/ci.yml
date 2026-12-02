@@ -90,6 +90,8 @@ jobs:
         run: tools/fetch-lair
       - run: python3 -I .lair/ci/tiers-test.py
       - run: python3 -I .lair/ci/memgate-test.py
+      - name: the engine pin's toolchain fetcher retries through any error (ci/lair-pin-test.py)
+        run: python3 -I ci/lair-pin-test.py
   linux:
     # tier: pr
     name: linux x86-64 (fmt, tests, builds, goldens, pty rows in the container)
