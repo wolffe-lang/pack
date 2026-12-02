@@ -1,4 +1,4 @@
-80b1565e59f7841d47457a92b9a637f0644a0b92
+a3d39ae29854f8ae970fe28bb7b9a9ab3c20a3f8
 # lair.pin — the engine's commit (wolffe-lang/lair), the first line, forty
 # hex digits. tools/fetch-lair stages that tree into .lair/ and the engine's
 # tools (.lair/tools/*) refuse any other; src/<module> symlinks point into
@@ -13,3 +13,11 @@
 # lupin 0.1.63 / std d58f9e1c pin, its per-slot sound gain and tier
 # override (no drawing, input or replay change); the goldens re-run on both
 # hosts.
+# 2026-12-02: lair a3d39ae2, read twice. Crosses lair's c334372e (the Linux
+# image from a base digest and a dated package snapshot, so the Linux leg's
+# container no longer takes clang, lld and libc from the live archive) and
+# a3d39ae2 (the toolchain fetch retried through any transient error, so a
+# release download answered with HTTP 618 no longer ends the stage). No
+# engine source, no drawing, input or replay change, and the engine's wolf
+# 0.2.42 / lupin 0.1.63 / std pin is unchanged. ci/lair-pin-test.py holds
+# the pin to a fetcher with the retry.
