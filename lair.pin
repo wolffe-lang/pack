@@ -1,4 +1,4 @@
-a3d39ae29854f8ae970fe28bb7b9a9ab3c20a3f8
+80b1565e59f7841d47457a92b9a637f0644a0b92
 # lair.pin — the engine's commit (wolffe-lang/lair), the first line, forty
 # hex digits. tools/fetch-lair stages that tree into .lair/ and the engine's
 # tools (.lair/tools/*) refuse any other; src/<module> symlinks point into
