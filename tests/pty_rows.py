@@ -47,7 +47,7 @@ returns (session, problems), as the engine's rows do.
               names, the same line src/pack.lu's one `--version` print
               writes, exits 0 and leaves the terminal as it found it.
 """
-import os, re, subprocess, time
+import json, os, re, subprocess, sys, time, traceback
 
 
 # The held-run row's bars, in ticks after the last byte's tick: the heading
@@ -320,6 +320,39 @@ def row_title(bin, ctx):
     return s, problems
 
 
+def directional_diagnostic(ctx, s, number, tier, case, stage, started, trace, problems):
+    """Save the failing session without consuming or signalling its children."""
+    try:
+        folder = os.path.join(ctx.ROOT, "target", "pty", "directional-chords")
+        os.makedirs(folder, exist_ok=True)
+        stem = os.path.join(folder, "%d-%d-%02d-%s-%s" % (time.time_ns(), os.getpid(), number, tier, case))
+        child = {key: getattr(s, key, None) for key in ("pid", "job", "status", "eof")}
+        for key in ("pid", "job"):
+            pid = child[key]
+            if isinstance(pid, int) and pid > 0:
+                try:
+                    proc = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "stat="],
+                                          capture_output=True, text=True, timeout=2)
+                    child[key + "_state"] = proc.stdout.strip() if proc.returncode == 0 else "not found"
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    child[key + "_state"] = str(error)
+        info = {"session": number, "tier": tier, "case": case, "stage": stage,
+                "elapsed_seconds": time.monotonic() - started, "child": child, "problems": problems}
+        with open(stem + ".json", "w", encoding="utf-8") as f:
+            json.dump(info, f, indent=2)
+        with open(stem + ".bin", "wb") as f:
+            f.write(getattr(s, "out", b""))
+        with open(stem + ".err", "wb") as f:
+            f.write(getattr(s, "err", b""))
+        with open(stem + ".traceback", "w", encoding="utf-8") as f:
+            f.write(trace)
+        print("directional-chords: session %d %s %s stage %s elapsed %.3fs evidence %s" %
+              (number, tier, case, stage, info["elapsed_seconds"], stem), file=sys.stderr)
+    except Exception as error:
+        print("directional-chords: session %d %s %s stage %s: evidence failed: %s" %
+              (number, tier, case, stage, error), file=sys.stderr)
+
+
 def row_directional_chords(bin, ctx):
     """Real decoder -> held chord -> one-tick tell on each tier, restored."""
     problems = []
@@ -331,15 +364,34 @@ def row_directional_chords(bin, ctx):
     count = 0
     for tier in ("rich", "plain"):
         for arrows, name in cases:
-            s = ctx.Session([bin, "--seed", "7", "--tier", tier, "--no-title"],
-                            24, 80, ctx.env_for())
-            s.type(arrows + b" ", settle=0.4)
-            # The tell is gone after one tick; its bytes remain in the capture.
-            if ("Leap " + name).encode() not in s.out:
-                problems.append("%s %s: no aimed tell in the live output" % (tier, name))
-            s.type(b"q")
-            s.finish()
-            ctx.common_checks(s, 0, problems)
+            started, stage, s = time.monotonic(), "constructor", None
+            previous = len(problems)
+            try:
+                # Keep the partially initialized object if its constructor raises.
+                s = ctx.Session.__new__(ctx.Session)
+                ctx.Session.__init__(s, [bin, "--seed", "7", "--tier", tier, "--no-title"],
+                                     24, 80, ctx.env_for())
+                stage = "input"
+                s.type(arrows + b" ", settle=0.4)
+                stage = "tell"
+                tell_missing = ("Leap " + name).encode() not in s.out
+                if tell_missing:
+                    problems.append("%s %s: no aimed tell in the live output" % (tier, name))
+                stage = "quit"
+                s.type(b"q")
+                stage = "finish"
+                s.finish()
+                stage = "checks"
+                ctx.common_checks(s, 0, problems)
+                if len(problems) != previous:
+                    failure_stage = "tell" if tell_missing else "checks"
+                    directional_diagnostic(ctx, s, count + 1, tier, name, failure_stage, started,
+                                           "No exception; see failed checks in metadata.\n", problems[previous:])
+            except Exception:
+                trace = traceback.format_exc()
+                directional_diagnostic(ctx, s, count + 1, tier, name, stage, started, trace, problems[previous:])
+                print(trace, end="", file=sys.stderr)
+                raise
             count += 1
     s.evidence = "%d fresh terminal sessions: default plus eight held aims, both tiers" % count
     return s, problems
