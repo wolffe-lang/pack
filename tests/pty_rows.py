@@ -381,6 +381,7 @@ def row_directional_chords(bin, ctx):
                 s.type(b"q")
                 stage = "finish"
                 s.finish()
+                raise RuntimeError("injected directional failure")
                 stage = "checks"
                 ctx.common_checks(s, 0, problems)
                 if len(problems) != previous:
