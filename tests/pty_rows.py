@@ -35,8 +35,11 @@ returns (session, problems), as the engine's rows do.
               says `verified`), `q` to the title, `q` leaves: exit 0 and the
               restore assertions.
   directional-chords  the decoder (pk06): each held aim typed as simultaneous
-              bytes with Space, on both tiers; the one-tick tell's text in
-              the live output.
+              bytes with Space, on both tiers, under `--trace`: the leap's
+              aim in the trace, and its label (`Leap NW`) in the live output.
+              The label is on screen for one tick and a late frame drops
+              drawings, never ticks, so the label is owed only when the trace
+              says its tick was drawn; else the case is driven again.
   aim-window  last-key-only autorepeat (pk06b, re-paced by pk09): the first
               arrow, then only the second, then Space 6, 9 or 12 ticks after
               the second starts; every byte written by the game's own trace
@@ -74,6 +77,12 @@ def trace_ticks(err):
                 pass
         rows.append(d)
     return rows
+
+
+def trace_frames(err):
+    """The ticks drawn by the frames that carried a key, from the trace's
+    `trace frame F tick T carries_key` lines."""
+    return [int(t) for t in re.findall(r"^trace frame \d+ tick (\d+) carries_key", err.decode(errors="replace"), re.M)]
 
 
 def row_held_run(bin, ctx):
@@ -353,47 +362,92 @@ def directional_diagnostic(ctx, s, number, tier, case, stage, started, trace, pr
               (number, tier, case, stage, error), file=sys.stderr)
 
 
-def row_directional_chords(bin, ctx):
-    """Real decoder -> held chord -> one-tick tell on each tier, restored."""
+def directional_verdict(out, rows, drawn_ticks, name, aim):
+    """One finished session against its case -> (drawn, problems). The aim is
+    judged always. The label is on screen for the leap's one tick: it is owed
+    when a frame drew that tick, and cannot be there when none did."""
+    leaps = [r for r in rows if r.get("tell") == 1]
+    if len(leaps) != 1:
+        return True, ["one leap wanted, the trace has %d" % len(leaps)]
+    tick, got = leaps[0]["tick"], (leaps[0].get("aim_x"), leaps[0].get("aim_y"))
     problems = []
-    cases = [(b"", "N"), (b"\x1b[A", "N"),
-             (b"\x1b[A\x1b[C", "NE"), (b"\x1b[C", "E"),
-             (b"\x1b[B\x1b[C", "SE"), (b"\x1b[B", "S"),
-             (b"\x1b[B\x1b[D", "SW"), (b"\x1b[D", "W"),
-             (b"\x1b[A\x1b[D", "NW")]
-    count = 0
+    if got != aim:
+        problems.append("the game aims %s,%s, wanted %s,%s" % (got + aim))
+    if not any(t >= tick for t in drawn_ticks):
+        problems.append("the trace names no frame for the leap's tick %d or after it" % tick)
+        return True, problems
+    drawn = tick in drawn_ticks
+    labels = [w.decode() for w in re.findall(rb"Leap [NESW]+", out)]
+    want = "Leap " + name
+    if drawn and want not in labels:
+        problems.append('tick %d was drawn without "%s" in the live output' % (tick, want))
+    for other in sorted(set(labels) - ({want} if drawn else set())):
+        problems.append('the live output says "%s"; tick %d %s' % (
+            other, tick, 'is "%s"' % want if drawn else "was never drawn"))
+    return drawn, problems
+
+
+def row_directional_chords(bin, ctx):
+    """Real decoder -> held chord -> the leap's aim, and its one-tick label
+    when that tick was drawn, on each tier."""
+    problems = []
+    cases = [(b"", "N", (0, 1)), (b"\x1b[A", "N", (0, 1)),
+             (b"\x1b[A\x1b[C", "NE", (1, 1)), (b"\x1b[C", "E", (1, 0)),
+             (b"\x1b[B\x1b[C", "SE", (1, -1)), (b"\x1b[B", "S", (0, -1)),
+             (b"\x1b[B\x1b[D", "SW", (-1, -1)), (b"\x1b[D", "W", (-1, 0)),
+             (b"\x1b[A\x1b[D", "NW", (-1, 1))]
+    count = redriven = 0
     for tier in ("rich", "plain"):
-        for arrows, name in cases:
-            started, stage, s = time.monotonic(), "constructor", None
-            previous = len(problems)
-            try:
-                # Keep the partially initialized object if its constructor raises.
-                s = ctx.Session.__new__(ctx.Session)
-                ctx.Session.__init__(s, [bin, "--seed", "7", "--tier", tier, "--no-title"],
-                                     24, 80, ctx.env_for())
-                stage = "input"
-                s.type(arrows + b" ", settle=0.4)
-                stage = "tell"
-                tell_missing = ("Leap " + name).encode() not in s.out
-                if tell_missing:
-                    problems.append("%s %s: no aimed tell in the live output" % (tier, name))
-                stage = "quit"
-                s.type(b"q")
-                stage = "finish"
-                s.finish()
-                stage = "checks"
-                ctx.common_checks(s, 0, problems)
-                if len(problems) != previous:
-                    failure_stage = "tell" if tell_missing else "checks"
-                    directional_diagnostic(ctx, s, count + 1, tier, name, failure_stage, started,
-                                           "No exception; see failed checks in metadata.\n", problems[previous:])
-            except Exception:
-                trace = traceback.format_exc()
-                directional_diagnostic(ctx, s, count + 1, tier, name, stage, started, trace, problems[previous:])
-                print(trace, end="", file=sys.stderr)
-                raise
-            count += 1
-    s.evidence = "%d fresh terminal sessions: default plus eight held aims, both tiers" % count
+        for arrows, name, aim in cases:
+            for attempt in range(1, AIM_ATTEMPTS + 1):
+                started, stage, s = time.monotonic(), "constructor", None
+                found = []
+                try:
+                    # Keep the partially initialized object if its constructor raises.
+                    s = ctx.Session.__new__(ctx.Session)
+                    ctx.Session.__init__(s, [bin, "--seed", "7", "--tier", tier, "--trace", "--no-title"],
+                                         24, 80, ctx.env_for())
+                    stage = "start"
+                    pacer = TickPacer(s)
+                    pacer.wait_line(AIM_START_LINE)
+                    stage = "input"
+                    seen = len(pacer.rows)
+                    s.type(arrows + b" ", settle=0.0)
+                    stage = "tell"
+                    end = time.monotonic() + AIM_TRACE_WAIT_S
+                    while not first_applied(pacer.rows, seen):
+                        if time.monotonic() > end:
+                            raise TraceStall("the keys were never applied (last tick %d)" % pacer.line())
+                        pacer.poll()
+                    pacer.wait_line(first_applied(pacer.rows, seen)[0] + 4)
+                    stage = "quit"
+                    s.type(b"q")
+                    stage = "finish"
+                    s.finish()
+                    stage = "checks"
+                    ctx.common_checks(s, 0, found)
+                    drawn, wrong = directional_verdict(s.out, trace_ticks(s.err), trace_frames(s.err), name, aim)
+                    found = ["%s %s: %s" % (tier, name, w) for w in found + wrong]
+                    if found:
+                        directional_diagnostic(ctx, s, count + 1, tier, name, "tell" if wrong else "checks", started,
+                                               "No exception; see failed checks in metadata.\n", found)
+                except Exception:
+                    trace = traceback.format_exc()
+                    directional_diagnostic(ctx, s, count + 1, tier, name, stage, started, trace, found)
+                    print(trace, end="", file=sys.stderr)
+                    raise
+                count += 1
+                problems += found
+                if found or drawn:
+                    break
+                redriven += 1
+                print("directional-chords: %s %s: the label's tick was not drawn (attempt %d of %d)" % (
+                    tier, name, attempt, AIM_ATTEMPTS), file=sys.stderr)
+            else:
+                problems.append("%s %s: SCHEDULE: the label's tick was drawn in none of %d sessions" % (
+                    tier, name, AIM_ATTEMPTS))
+    s.evidence = "%d cases (default plus eight held aims, both tiers) in %d fresh terminal sessions (%d driven again: the label's tick was not drawn)" % (
+        len(cases) * 2, count, redriven)
     return s, problems
 
 
